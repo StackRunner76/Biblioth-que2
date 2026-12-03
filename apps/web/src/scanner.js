@@ -83,11 +83,36 @@ export function stopScan() {
   if (b) b.classList.add('hidden');
 }
 
+/** Vrai si la page peut lire la caméra en direct (HTTPS ou localhost). */
+export const liveCamera = () => !!(window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+
+/** Ouvre l’appareil photo du téléphone (ou le choix de fichier sur ordinateur) et lit le code-barres sur la photo. */
+function photoCapture() {
+  let i = document.getElementById('scan-capture');
+  if (!i) {
+    i = document.createElement('input');
+    i.type = 'file';
+    i.accept = 'image/*';
+    i.setAttribute('capture', 'environment');
+    i.id = 'scan-capture';
+    i.hidden = true;
+    i.addEventListener('change', () => scanPhoto(i));
+    document.body.appendChild(i);
+  }
+  i.value = '';
+  i.click();
+}
+
 export async function scan() {
   beepInit();
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    ctx.showForm();
-    return ctx.say('Caméra indisponible sur cette page (HTTPS requis). Saisissez l’ISBN à la main.');
+  if (!liveCamera()) {
+    // Page non sécurisée (http://adresse-IP) : le navigateur interdit la caméra en direct, mais un champ fichier
+    // avec capture ouvre l’appareil photo ; on lit alors le code-barres sur la photo prise.
+    stopScan();
+    ctx.say('Prenez le code-barres du livre en photo, bien à plat et sans reflet. (La lecture en direct nécessite une adresse HTTPS.)');
+    photoCapture();
+    loadH5().catch(() => {}); // prépare le lecteur pendant la prise de vue (utile sans BarcodeDetector, ex. iPhone)
+    return;
   }
   stopScan();
   const tok = (scanTok = Symbol());
