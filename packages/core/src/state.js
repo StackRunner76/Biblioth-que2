@@ -13,7 +13,15 @@ export function loadState(storage) {
   } catch (e) {
     /* données absentes ou corrompues */
   }
-  if (!isState(s)) s = seed();
+  return normalizeState(s);
+}
+
+/** Vrai si l’objet a la forme d’un état de bibliothèque (livres et catégories). */
+export const isLibraryState = (s) => !!isState(s);
+
+/** Complète et nettoie un état (venu du stockage local ou du serveur) ; retombe sur les données de démo. */
+export function normalizeState(s) {
+  s = isState(s) ? JSON.parse(JSON.stringify(s)) : seed();
   s.lib = s.lib || 'Ma bibliothèque';
   s.extra = s.extra || { auteur: [], editeur: [] };
   s.layout = normalizeLayout(s.layout);

@@ -7,7 +7,7 @@ import/export CSV et JSON.
 - **Tableau de bord personnalisable** : les blocs (compteurs, graphiques, derniers ajouts avec couvertures) se réorganisent par glisser-déposer (souris, tactile) ou au clavier (poignée ⠿ + flèches) ; la disposition est enregistrée et incluse dans la sauvegarde JSON.
 - **Comptes et rôles** : connexion par nom d’utilisateur et mot de passe, avec trois rôles (Administrateur, Gestionnaire, Lecteur) — voir « Accès et rôles » plus bas.
 - **Hors ligne** : installable (ordinateur, Android, iPhone/iPad) et utilisable sans connexion.
-- **Données locales** : tout est enregistré dans le navigateur de l’appareil (`localStorage`). Aucun serveur, aucune base de données.
+- **Données locales ou partagées** : sans serveur, tout est enregistré dans le navigateur de l’appareil (`localStorage`) ; avec l’image Docker, la bibliothèque est enregistrée sur le serveur et partagée entre appareils (voir « Lancer avec Docker »).
 - **Aucune dépendance** : seulement Node.js ≥ 20 pour construire le site.
 
 ## Structure du monorepo
@@ -42,7 +42,7 @@ Au premier lancement, l’application demande de créer le compte **Administrate
 
 Chacun peut changer son mot de passe (Paramètres → Mon compte). Un administrateur peut réinitialiser le mot de passe de n’importe quel utilisateur ; il reste toujours au moins un administrateur. Les mots de passe sont salés et hachés (PBKDF2-SHA256), jamais stockés en clair. Les comptes ne sont **pas** inclus dans la sauvegarde JSON, et un import ou une réinitialisation les conserve.
 
-**Limite importante.** L’application n’a pas de serveur : comptes et livres sont dans le `localStorage` du navigateur. Les rôles encadrent l’usage normal de l’interface, mais ne constituent pas une barrière de sécurité : quelqu’un qui maîtrise les outils de développement du navigateur sur cet appareil peut lire ou modifier les données. Pour un contrôle d’accès réellement étanche, il faudrait un serveur d’authentification et une base de données centrale.
+**Limite importante.** L’authentification se fait dans le navigateur : comptes et livres sont dans le `localStorage` (et, avec le serveur Docker, dans `biblio.json`, lisible par l’API sans mot de passe). Les rôles encadrent l’usage normal de l’interface, mais ne constituent pas une barrière de sécurité : quelqu’un qui maîtrise les outils de développement du navigateur sur cet appareil peut lire ou modifier les données. Pour un contrôle d’accès réellement étanche, il faudrait un serveur d’authentification et une base de données centrale.
 
 **Mot de passe administrateur perdu** (et aucun autre administrateur) : sur l’appareil, ouvrez la console du navigateur (F12) et exécutez
 `const s=JSON.parse(localStorage.getItem('biblio_v1'));s.users=[];localStorage.setItem('biblio_v1',JSON.stringify(s));location.reload()`
@@ -60,20 +60,31 @@ npm run check     # tests + build
 `localhost` est un contexte sécurisé : service worker, installation et caméra fonctionnent sans HTTPS sur votre machine.
 Pour tester sur un téléphone, déployez sur GitHub Pages (HTTPS) : la caméra et l’installation l’exigent.
 
-## Lancer avec Docker Desktop
+## Lancer avec Docker (bibliothèque partagée entre appareils)
 
-Docker Desktop doit être démarré. Dans le dossier du projet :
+L’image Docker contient un petit serveur Node (`server/server.mjs`, sans dépendance) qui sert l’application **et enregistre
+la bibliothèque sur le disque** (`/data/biblio.json`). Tous les appareils qui ouvrent la même adresse partagent alors la même
+bibliothèque et les mêmes comptes ; chaque navigateur en garde une copie pour fonctionner hors connexion.
 
 ```bash
 docker compose up -d --build
 ```
 
-Ouvrez ensuite **http://localhost:8080** : l'application est installable et fonctionne hors ligne (`localhost` est un contexte sécurisé).
-Le conteneur `biblio` apparaît dans Docker Desktop, onglet *Containers*. Pour l'arrêter : `docker compose down`.
+Ouvrez ensuite **http://localhost:8080**. Les données sont dans le dossier `data/` à côté du `docker-compose.yml`
+(`biblio.json`, plus `biblio.prev.json` = l’enregistrement précédent). Sauvegarder ce dossier suffit.
 
-Sans compose : `docker build -t biblio-pwa .` puis `docker run -d -p 8080:80 --name biblio biblio-pwa`.
+- **Premier lancement** : si le serveur est vide, le premier navigateur qui s’y connecte y dépose sa bibliothèque.
+  Un navigateur qui avait déjà sa propre bibliothèque propose d’en télécharger une sauvegarde JSON avant de passer à celle du serveur.
+- **Deux appareils modifient en même temps** : le serveur refuse d’écraser ; l’application demande quelle version garder.
+- **Hors connexion** : les modifications restent sur l’appareil et sont envoyées au retour de la connexion.
+- **Sans serveur** (GitHub Pages, Netlify, `npm run dev`) : l’application fonctionne comme avant, données locales uniquement.
 
-Pour utiliser la caméra depuis un téléphone, il faut du HTTPS (par exemple via GitHub Pages ci-dessous) : l'adresse IP de votre PC en HTTP ne suffit pas.
+Sans Docker : `npm run serve` (construit puis lance le serveur ; données dans `./data`, variables `PORT`, `HOST`, `DATA_DIR`).
+
+API : `GET /api/state` → `{ version, state }` ; `PUT /api/state` avec `{ baseVersion, state }` → `{ version }`, ou **409** si un autre
+appareil a enregistré depuis `baseVersion` ; `GET /api/health`. L’API n’a pas d’authentification : réservez-la à votre réseau local.
+
+Pour utiliser la caméra depuis un téléphone, il faut du HTTPS (par exemple un reverse proxy devant le conteneur, ou GitHub Pages ci-dessous) : l’adresse IP du serveur en HTTP ne suffit pas.
 
 ## Déployer sur GitHub Pages
 

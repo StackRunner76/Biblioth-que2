@@ -2,6 +2,7 @@ import {
   loadState, saveState, seed, nextId, today, catName, uniqueValues, countBy, cleanIsbn, validateBook,
   toCsv, importCsv, buildBackup, parseBackup, lookupIsbn, DASH_WIDGETS, normalizeLayout, isDefaultLayout,
   ROLES, ROLE_LABEL, PERMISSIONS, hasPermission, createUser, verifyPassword, hashPassword, validatePassword, roleChangeError, deleteUserError,
+  normalizeState, pullRemote, pushRemote,
 } from '@biblio/core';
 import { configureScanner, scan, stopScan, scanPhoto, beep, H5_URL } from './scanner.js';
 import { initPwa, toast, pwaStatus, promptInstall, requestPersistence, checkForUpdate } from './pwa.js';
@@ -21,8 +22,116 @@ const can = (perm) => hasPermission(ME, perm);
 const need = (perm) => can(perm) || (toast('Action non autorisée pour votre rôle (' + (ME ? ROLE_LABEL[ME.role] : 'non connecté') + ').'), false);
 
 const save = () => {
-  if (!store || !saveState(store, S)) toast('Enregistrement impossible : stockage plein ou bloqué. Exportez une sauvegarde JSON.', { ms: 8000 });
+  const local = !!store && saveState(store, S);
+  if (REMOTE) return queuePush(); // le serveur fait foi ; la copie locale sert au hors connexion
+  if (!local) toast('Enregistrement impossible : stockage plein ou bloqué. Exportez une sauvegarde JSON.', { ms: 8000 });
 };
+
+/* ───────── Serveur : bibliothèque partagée entre appareils ─────────
+   Si l’application est servie par server/server.mjs (Docker, OMV…), la bibliothèque est enregistrée sur le serveur
+   et partagée entre tous les appareils ; le localStorage garde une copie pour travailler hors connexion.
+   Sur un hébergement statique (GitHub Pages, Netlify), il n’y a pas de serveur : tout reste local, comme avant. */
+const SYNC_KEY = 'biblio_sync'; // { server: un serveur a déjà répondu, rv: version serveur connue, pending: modifs non envoyées }
+const syncGet = () => { try { return JSON.parse(localStorage.getItem(SYNC_KEY)) || {}; } catch (e) { return {}; } };
+const syncSet = (o) => { try { localStorage.setItem(SYNC_KEY, JSON.stringify({ ...syncGet(), ...o })); } catch (e) { /* ignoré */ } };
+let REMOTE = false;            // mode serveur actif
+let RV = syncGet().rv || 0;    // version du serveur sur laquelle S est construit
+let editSeq = 0, pushTimer = 0, pushing = false, offlineWarned = false;
+let syncState = 'local';       // local | ok | offline : affiché dans Paramètres → Application
+
+function adopt(state, version) {
+  S = normalizeState(state);
+  RV = version;
+  if (store) saveState(store, S);
+  syncSet({ server: true, rv: version, pending: false });
+  ME = ME ? S.users.find((u) => u.id === ME.id) || null : S.users.find((u) => u.id === sesGet()) || null;
+}
+function queuePush() {
+  editSeq++;
+  syncSet({ pending: true });
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(push, 400);
+}
+async function push() {
+  if (pushing) { clearTimeout(pushTimer); pushTimer = setTimeout(push, 400); return; }
+  pushing = true;
+  const seq = editSeq;
+  const r = await pushRemote(fetch, S, RV);
+  pushing = false;
+  if (r.status === 'ok') {
+    RV = r.version;
+    syncSet({ server: true, rv: RV, pending: seq !== editSeq });
+    syncState = 'ok';
+    offlineWarned = false;
+  } else if (r.status === 'conflict') {
+    await resolveConflict(r);
+  } else if (r.status === 'toolarge') {
+    toast('Le serveur refuse l’enregistrement : bibliothèque trop volumineuse. Vos modifications restent sur cet appareil.', { ms: 8000 });
+  } else {
+    syncState = 'offline';
+    if (!offlineWarned) {
+      offlineWarned = true;
+      toast('Serveur injoignable : vos modifications sont gardées sur cet appareil et seront envoyées au retour de la connexion.', { ms: 6000 });
+    }
+  }
+  refreshPwaUi();
+}
+/** Un autre appareil a enregistré entre-temps : l’utilisateur choisit la version à garder. */
+async function resolveConflict(r) {
+  const keepMine = !r.state || confirm(`La bibliothèque a été modifiée depuis un autre appareil (${r.state.books.length} livres sur le serveur, ${S.books.length} ici).\n\nOK : garder la version de cet appareil (elle remplace celle du serveur).\nAnnuler : reprendre la version du serveur (les modifications faites ici depuis la dernière synchronisation sont abandonnées).`);
+  if (keepMine) {
+    RV = r.version;
+    return push();
+  }
+  adopt(r.state, r.version);
+  syncState = 'ok';
+  route();
+  toast('Version du serveur chargée.');
+}
+const isbns = (books) => books.map((b) => b.isbn + '|' + b.titre).sort().join('\n');
+/** Au démarrage : récupère la bibliothèque du serveur, ou y dépose celle de cet appareil si le serveur est vide. */
+async function syncStart() {
+  const r = await pullRemote(fetch);
+  const loc = syncGet();
+  if (r.status === 'ok') {
+    REMOTE = true;
+    syncState = 'ok';
+    if (!r.state) { // serveur vide : cet appareil fournit la bibliothèque de départ
+      RV = r.version;
+      syncSet({ server: true });
+      await push();
+      if (S.books.length) toast(`Bibliothèque de cet appareil (${S.books.length} livres) enregistrée sur le serveur.`, { ms: 6000 });
+    } else if (loc.pending && loc.server && r.version === RV) { // modifications hors connexion, serveur inchangé : on les envoie
+      await push();
+    } else if (loc.pending && loc.server) { // modifications hors connexion ET changements sur le serveur
+      await resolveConflict(r);
+    } else {
+      if (!loc.server && isbns(S.books) !== isbns(seed().books) && isbns(S.books) !== isbns(r.state.books)
+        && confirm(`Cette adresse partage une bibliothèque entre vos appareils (${r.state.books.length} livres) : elle va remplacer celle de ce navigateur (${S.books.length} livres).\n\nOK : télécharger d’abord une sauvegarde JSON de ce navigateur (recommandé ; vous pourrez l’importer ensuite).\nAnnuler : remplacer sans sauvegarde.`)) {
+        dl('bibliotheque-navigateur-' + stamp() + '.json', JSON.stringify(buildBackup(S), null, 2), 'application/json');
+      }
+      adopt(r.state, r.version);
+    }
+  } else if (r.status === 'offline' && loc.server) { // serveur connu mais injoignable : copie locale, envoi au retour
+    REMOTE = true;
+    syncState = 'offline';
+  }
+  route();
+}
+/** Retour sur l’onglet ou toutes les minutes : envoie ce qui attend, ou récupère les changements des autres appareils. */
+async function syncRefresh() {
+  if (!REMOTE || pushing || document.visibilityState !== 'visible') return;
+  if (syncGet().pending) return push();
+  const busy = document.querySelector('#modal>div') || /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName);
+  if (busy) return;
+  const r = await pullRemote(fetch);
+  if (r.status !== 'ok') { syncState = 'offline'; return; }
+  syncState = 'ok';
+  if (r.state && r.version !== RV && !syncGet().pending) { adopt(r.state, r.version); route(); }
+}
+document.addEventListener('visibilitychange', syncRefresh);
+addEventListener('online', syncRefresh);
+setInterval(syncRefresh, 60000);
 const el = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const cat = (id) => catName(S, id);
@@ -407,7 +516,7 @@ function paramGeneral() {
 }
 function appCard() {
   const st = pwaStatus();
-  return `<div id="appcard" class="card p-5 max-w-xl mt-4"><h3 class="font-bold mb-2">Application</h3><p class="text-sm text-slate-500 mb-3">${st.offlineReady ? '✅ Prête pour une utilisation hors connexion.' : 'Le mode hors connexion s’active après le premier chargement (HTTPS requis).'} Vos données restent sur cet appareil${st.persisted ? ' (stockage protégé)' : ''} : exportez une sauvegarde JSON régulièrement, surtout avant de vider les données du navigateur.</p><div class="flex gap-2 flex-wrap">${st.canInstall ? '<button class="btn" onclick="installApp()">📲 Installer l’application</button>' : ''}<button class="btn2" onclick="checkUpdate()">Rechercher une mise à jour</button>${!st.persisted && navigator.storage && navigator.storage.persist ? '<button class="btn2" onclick="keepData()">🔒 Protéger mes données</button>' : ''}</div>${st.ios && !st.standalone ? '<p class="text-xs text-slate-500 mt-3">Sur iPhone / iPad : touchez Partager, puis « Sur l’écran d’accueil ».</p>' : ''}<p class="text-xs text-slate-400 mt-3">Version ${esc(st.version || '—')}</p></div>`;
+  return `<div id="appcard" class="card p-5 max-w-xl mt-4"><h3 class="font-bold mb-2">Application</h3><p class="text-sm text-slate-500 mb-3">${st.offlineReady ? '✅ Prête pour une utilisation hors connexion.' : 'Le mode hors connexion s’active après le premier chargement (HTTPS requis).'} ${REMOTE ? `Vos données sont enregistrées sur le serveur et partagées entre vos appareils ; une copie reste ici pour le hors connexion. ${syncState === 'offline' ? '⚠️ Serveur injoignable : les modifications seront envoyées au retour de la connexion.' : '✅ Synchronisé avec le serveur.'}` : `Vos données restent sur cet appareil${st.persisted ? ' (stockage protégé)' : ''} : exportez une sauvegarde JSON régulièrement, surtout avant de vider les données du navigateur.`}</p><div class="flex gap-2 flex-wrap">${st.canInstall ? '<button class="btn" onclick="installApp()">📲 Installer l’application</button>' : ''}<button class="btn2" onclick="checkUpdate()">Rechercher une mise à jour</button>${!st.persisted && navigator.storage && navigator.storage.persist ? '<button class="btn2" onclick="keepData()">🔒 Protéger mes données</button>' : ''}</div>${st.ios && !st.standalone ? '<p class="text-xs text-slate-500 mt-3">Sur iPhone / iPad : touchez Partager, puis « Sur l’écran d’accueil ».</p>' : ''}<p class="text-xs text-slate-400 mt-3">Version ${esc(st.version || '—')}</p></div>`;
 }
 function parametres() {
   const h = (s) => `<h3 class="font-bold text-lg mt-6 mb-2">${s}</h3>`;
@@ -593,4 +702,4 @@ Object.assign(window, {
 });
 
 initPwa({ onChange: refreshPwaUi, warmUrls: [H5_URL] });
-route();
+syncStart();

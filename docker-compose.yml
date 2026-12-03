@@ -4,5 +4,7 @@ services:
     image: biblio-pwa:latest
     container_name: biblio
     ports:
-      - "8080:80"
+      - "8080:8080"
+    volumes:
+      - ./data:/data   # la bibliothèque partagée : data/biblio.json (+ biblio.prev.json)
     restart: unless-stopped

@@ -1,12 +1,15 @@
 {
-  "name": "@biblio/web",
+  "name": "biblio",
   "version": "1.0.0",
   "private": true,
-  "description": "Application web progressive (PWA) Biblio",
+  "description": "Biblio : gestion de catalogue de bibliothèque (PWA + serveur optionnel)",
   "type": "module",
-  "dependencies": { "@biblio/core": "*" },
+  "workspaces": ["apps/*", "packages/*"],
   "scripts": {
-    "build": "node ../../scripts/build.mjs",
-    "start": "node ../../scripts/serve.mjs"
+    "test": "node --test \"packages/core/test/**/*.test.js\" \"server/test/**/*.test.js\"",
+    "build": "node scripts/build.mjs",
+    "dev": "node scripts/build.mjs && node scripts/serve.mjs",
+    "serve": "node scripts/build.mjs && node server/server.mjs",
+    "check": "npm test && npm run build"
   }
 }

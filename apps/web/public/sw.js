@@ -72,6 +72,8 @@ self.addEventListener('fetch', (e) => {
     );
     return;
   }
+  // API du serveur (bibliothèque partagée) : toujours le réseau, jamais le cache.
+  if (url.origin === self.location.origin && url.pathname.includes('/api/')) return;
   // Fichiers de l’application : cache d’abord.
   if (url.origin === self.location.origin) {
     e.respondWith(caches.match(req, { ignoreSearch: true }).then((r) => r || fetch(req)));

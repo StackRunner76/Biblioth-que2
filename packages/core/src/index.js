@@ -7,3 +7,4 @@ export * from './backup.js';
 export * from './lookup.js';
 export * from './dashboard.js';
 export * from './auth.js';
+export * from './sync.js';
