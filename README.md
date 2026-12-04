@@ -84,7 +84,25 @@ Sans Docker : `npm run serve` (construit puis lance le serveur ; données dans `
 API : `GET /api/state` → `{ version, state }` ; `PUT /api/state` avec `{ baseVersion, state }` → `{ version }`, ou **409** si un autre
 appareil a enregistré depuis `baseVersion` ; `GET /api/health`. L’API n’a pas d’authentification : réservez-la à votre réseau local.
 
-Pour utiliser la caméra depuis un téléphone, il faut du HTTPS (par exemple un reverse proxy devant le conteneur, ou GitHub Pages ci-dessous) : l’adresse IP du serveur en HTTP ne suffit pas.
+**Caméra en direct = HTTPS.** En HTTP (`http://IP:8080`), le navigateur interdit la caméra en direct : le bouton 📷 ouvre alors
+l’appareil photo et lit le code-barres sur la photo. Pour la visée en direct, donnez un certificat au serveur (même auto-signé,
+il doit contenir l’adresse IP) : variables `TLS_CERT` et `TLS_KEY` (fichiers PEM), port `HTTPS_PORT` (8443 par défaut).
+Exemple pour réutiliser le certificat d’openmediavault (Système → Certificats → SSL) :
+
+```yaml
+    ports: ["8080:8080", "8443:8443"]
+    environment:
+      TLS_CERT: /certs/cert.pem
+      TLS_KEY: /certs/key.pem
+    volumes:
+      - ./data:/data
+      - /etc/ssl/certs/openmediavault-<uuid>.crt:/certs/cert.pem:ro
+      - /etc/ssl/private/openmediavault-<uuid>.key:/certs/key.pem:ro
+```
+
+Avec un certificat auto-signé, chaque appareil doit l’accepter (Android : « Continuer vers le site », ou l’installer dans
+Sécurité → Chiffrement et identifiants pour aussi avoir l’installation et le hors connexion ; iPhone : installer le profil puis
+l’activer dans Réglages → Général → Informations → Réglages des certificats).
 
 ## Déployer sur GitHub Pages
 

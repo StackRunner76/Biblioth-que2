@@ -8,8 +8,12 @@
 //   GET  /api/health  → { ok: true }
 //
 // Variables d’environnement : PORT (8080), HOST (0.0.0.0), DATA_DIR (./data), DIST_DIR (../dist).
+// HTTPS (facultatif, nécessaire pour la caméra en direct) : TLS_CERT et TLS_KEY (fichiers PEM), HTTPS_PORT (8443).
+// Le certificat est relu toutes les 12 h : un renouvellement est pris en compte sans redémarrer.
 // Fichiers écrits dans DATA_DIR : biblio.json (la bibliothèque) et biblio.prev.json (l’enregistrement précédent).
 import { createServer } from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
+import { readFileSync } from 'node:fs';
 import { readFile, writeFile, rename, copyFile, stat, mkdir } from 'node:fs/promises';
 import { join, extname, dirname, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -157,9 +161,22 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const host = process.env.HOST || '0.0.0.0';
   const dist = process.env.DIST_DIR || join(here, '..', 'dist');
   const dataDir = process.env.DATA_DIR || join(here, '..', 'data');
-  const server = createServer(createHandler({ dist, dataDir }));
-  server.listen(port, host, () => console.log(`Biblio : http://${host === '0.0.0.0' ? 'localhost' : host}:${port} — données dans ${dataDir}`));
-  const stop = () => server.close(() => process.exit(0));
+  const handler = createHandler({ dist, dataDir });
+  const shown = host === '0.0.0.0' ? 'localhost' : host;
+  const servers = [createServer(handler)];
+  servers[0].listen(port, host, () => console.log(`Biblio : http://${shown}:${port} — données dans ${dataDir}`));
+  const { TLS_CERT: cert, TLS_KEY: key } = process.env;
+  if (cert && key) {
+    const tls = () => ({ cert: readFileSync(cert), key: readFileSync(key) });
+    const hport = +(process.env.HTTPS_PORT || 8443);
+    const secure = createHttpsServer(tls(), handler);
+    secure.listen(hport, host, () => console.log(`Biblio : https://${shown}:${hport} (certificat ${cert})`));
+    setInterval(() => {
+      try { secure.setSecureContext(tls()); } catch (e) { console.error('Certificat illisible, ancien conservé :', e.message); }
+    }, 12 * 3600 * 1000).unref();
+    servers.push(secure);
+  }
+  const stop = () => Promise.all(servers.map((s) => new Promise((ok) => s.close(ok)))).then(() => process.exit(0));
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);
 }
