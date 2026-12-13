@@ -1,5 +1,5 @@
 // Assemble le site statique dans dist/ : apps/web (public + src) + packages/core, puis génère le service worker.
-// Aucune dépendance : uniquement Node.js (>= 20).
+// Aucune dépendance : uniquement Node.js (>= 22).
 import { cpSync, mkdirSync, rmSync, readdirSync, readFileSync, writeFileSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join, relative, dirname, sep } from 'node:path';

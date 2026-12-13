@@ -1,5 +1,5 @@
 import {
-  loadState, saveState, seed, nextId, today, catName, uniqueValues, countBy, cleanIsbn, validateBook,
+  loadState, saveState, seed, normalizeState, ensureCategory, categoryNameError, deleteCategoryError, nextId, today, catName, uniqueValues, countBy, cleanIsbn, validateBook,
   toCsv, importCsv, buildBackup, parseBackup, lookupIsbn, DASH_WIDGETS, normalizeLayout, isDefaultLayout,
   ROLES, ROLE_LABEL, PERMISSIONS, hasPermission, createUser, verifyPassword, hashPassword, validatePassword, roleChangeError, deleteUserError,
 } from '@biblio/core';
@@ -279,7 +279,7 @@ function showManual() { showForm(); const i = el('f_isbn'); if (i) i.focus(); }
 
 function openForm(id) {
   if (!need('livres.ecrire')) return;
-  const b = S.books.find((x) => x.id == id) || { titre: '', auteur: '', isbn: '', editeur: '', date: '', catId: S.cats[0].id, genre: '', langue: 'fr', desc: '', cover: '', pages: '', lieu: '' };
+  const b = S.books.find((x) => x.id == id) || { titre: '', auteur: '', isbn: '', editeur: '', date: '', catId: ensureCategory(S), genre: '', langue: 'fr', desc: '', cover: '', pages: '', lieu: '' };
   const f = (k, l, t = 'text', c = '') => `<label class="text-sm ${c}">${l}<input id="f_${k}" type="${t}" class="inp" value="${esc(b[k])}"></label>`;
   M(`<h3 class="text-xl font-bold mb-4">${id ? 'Modifier' : 'Ajouter'} un livre</h3><div id="fgrid" ${id ? '' : 'style="display:none"'} class="grid sm:grid-cols-2 gap-3">${f('titre', 'Titre *')}${f('auteur', 'Auteur *')}<div class="flex gap-2 items-end">${f('isbn', 'ISBN *', 'text', 'flex-1')}<button class="btn2" onclick="scan()" title="Scanner le code-barres" aria-label="Scanner le code-barres">📷</button><button class="btn2" title="Remplir via Google Books" aria-label="Remplir via Google Books" onclick="lookup()">🔎</button></div>${f('editeur', 'Éditeur')}${f('date', 'Date de publication', 'date')}<label class="text-sm">Catégorie<select id="f_catId" class="inp">${S.cats.map((c) => `<option value="${c.id}" ${c.id == b.catId ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>${f('genre', 'Genre littéraire')}${f('langue', 'Langue')}${f('pages', 'Pages', 'number')}${f('lieu', 'Emplacement')}${f('cover', 'Image de couverture (URL ou fichier ci-dessous)', 'text', 'sm:col-span-2')}<div class="sm:col-span-2 flex gap-2 flex-wrap items-center"><label class="btn2 cursor-pointer">📁 Importer une image<input type="file" accept="image/*" hidden onchange="img(this)"></label><label class="btn2 cursor-pointer">📷 Photographier la couverture<input type="file" accept="image/*" capture="environment" hidden onchange="img(this)"></label><div id="pv">${b.cover ? `<img src="${esc(b.cover)}" class="h-32 rounded-lg" alt="">` : ''}</div></div><input type="hidden" id="f_desc" value="${esc(b.desc)}"><label class="text-sm sm:col-span-2">Quatrième de couverture<textarea id="f_quatrieme" class="inp" rows="5">${esc(b.quatrieme)}</textarea></label></div><div id="vbox" class="hidden mt-3 bg-black rounded overflow-hidden"><div id="reader" class="w-full"></div></div><div id="reader-file" style="display:none"></div>${id ? '' : '<div class="flex gap-2 flex-wrap mt-3" id="manrow"><button class="btn2 text-sm" onclick="scan()">📷 Relancer la caméra</button><button class="btn2 text-sm" onclick="showManual()">✍️ Saisir manuellement</button></div>'}<label class="btn2 cursor-pointer inline-block mt-2 text-sm">📸 Lire depuis une photo<input type="file" accept="image/*" capture="environment" hidden onchange="scanPhoto(this)"></label><p id="ferr" class="text-red-600 text-sm mt-2" role="alert"></p><div class="flex gap-2 mt-4"><button id="vbtn" ${id ? '' : 'style="display:none"'} class="btn" onclick="saveBook(${id || 0})">Valider</button><button class="btn2" onclick="M()">Annuler</button></div>`);
   if (!id) scan();
@@ -346,19 +346,23 @@ function catsHTML(ro = false) {
 }
 function addCat() {
   if (!need('referentiels.ecrire')) return;
-  const n = el('nc').value.trim();
-  if (!n || S.cats.some((c) => c.name.toLowerCase() === n.toLowerCase())) return alert('Nom vide ou déjà utilisé.');
+  const n = el('nc').value.trim(), e = categoryNameError(S, n);
+  if (e) return alert(e);
   S.cats.push({ id: nextId(S.cats), name: n, parent: +el('np').value });
   save(); route();
 }
 function renCat(id) {
   if (!need('referentiels.ecrire')) return;
   const c = S.cats.find((x) => x.id == id), n = prompt('Nouveau nom', c.name);
-  if (n && n.trim()) { c.name = n.trim(); save(); route(); }
+  if (n === null || n.trim() === c.name) return;
+  const e = categoryNameError(S, n, id);
+  if (e) return alert(e);
+  c.name = n.trim(); save(); route();
 }
 function delCat(id) {
   if (!need('referentiels.ecrire')) return;
-  if (S.books.some((b) => b.catId == id) || S.cats.some((c) => c.parent == id)) return alert('Catégorie utilisée : réaffectez ses livres ou sous-catégories d’abord.');
+  const e = deleteCategoryError(S, id);
+  if (e) return alert(e);
   if (confirm('Supprimer ?')) { S.cats = S.cats.filter((c) => c.id != id); save(); route(); }
 }
 function peopleHTML(k, t, ro = false) {
@@ -417,7 +421,7 @@ function parametres() {
 function setLib(v) { if (need('reglages')) { S.lib = v; save(); } }
 function setBeep(c) { S.beep = c; save(); if (c) beep(); }
 function setKey(v) { if (need('reglages')) { S.gbkey = String(v || '').trim(); save(); } }
-function resetData() { if (need('sauvegarde') && confirm('Réinitialiser les données de démo ? Toute la bibliothèque actuelle sera perdue (les comptes utilisateurs sont conservés).')) { S = { ...seed(), users: S.users }; save(); route(); } }
+function resetData() { if (need('sauvegarde') && confirm('Réinitialiser les données de démo ? Toute la bibliothèque actuelle sera perdue (les comptes utilisateurs sont conservés).')) { S = normalizeState({ ...seed(), users: S.users, gbkey: S.gbkey, beep: S.beep }); save(); route(); } }
 
 function dl(name, data, type) {
   const u = URL.createObjectURL(new Blob([data], { type })), a = document.createElement('a');
@@ -450,7 +454,7 @@ function impJ(i) {
     try {
       const n = parseBackup(JSON.parse(r.result), { lib: S.lib, gbkey: S.gbkey });
       if (!confirm('Remplacer toute la bibliothèque actuelle par ce fichier (' + n.books.length + ' livres, ' + n.cats.length + ' catégories) ?')) return;
-      S = { ...n, users: S.users }; // les comptes ne font pas partie de la sauvegarde
+      S = normalizeState({ ...n, users: S.users }); // les comptes ne font pas partie de la sauvegarde
       save(); route();
     } catch (e) {
       alert('Fichier JSON invalide : ce n’est pas une sauvegarde de la bibliothèque.');

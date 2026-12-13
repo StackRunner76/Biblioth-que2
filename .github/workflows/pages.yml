@@ -34,9 +34,24 @@ jobs:
         with:
           path: dist
 
+  e2e:
+    name: Test de l’interface (Chromium)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Installer Playwright (uniquement pour ce test, pas dans l’application)
+        run: |
+          npm install --no-save --no-package-lock playwright@1.63.0
+          npx playwright install --with-deps chromium
+      - name: Parcours principaux de l’interface
+        run: npm run test:e2e
+
   deploy:
     if: github.event_name != 'pull_request'
-    needs: build
+    needs: [build, e2e]
     runs-on: ubuntu-latest
     environment:
       name: github-pages

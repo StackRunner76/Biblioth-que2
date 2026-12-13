@@ -118,6 +118,7 @@ export function initPwa({ onChange: cb, warmUrls = [] } = {}) {
     } catch (e) {
       return;
     }
+    if (!reg) return; // service worker refusé par le navigateur (navigation privée, politique d’entreprise…)
     if (reg.waiting && navigator.serviceWorker.controller) offer(reg.waiting);
     reg.addEventListener('updatefound', () => {
       const w = reg.installing;

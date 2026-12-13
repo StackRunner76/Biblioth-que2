@@ -1,12 +1,22 @@
 {
-  "name": "@biblio/web",
+  "name": "biblio-monorepo",
   "version": "1.0.0",
   "private": true,
-  "description": "Application web progressive (PWA) Biblio",
+  "description": "Biblio — gestion de catalogue de bibliothèque, en PWA (monorepo)",
   "type": "module",
-  "dependencies": { "@biblio/core": "*" },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
-    "build": "node ../../scripts/build.mjs",
-    "start": "node ../../scripts/serve.mjs"
+    "build": "node scripts/build.mjs",
+    "start": "node scripts/serve.mjs",
+    "dev": "node scripts/build.mjs && node scripts/serve.mjs",
+    "test": "node --test \"packages/core/test/**/*.test.js\" \"tests/repo/*.test.mjs\"",
+    "test:e2e": "node --test \"tests/e2e/*.test.mjs\"",
+    "check": "npm test && npm run build"
   }
 }

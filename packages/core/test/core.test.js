@@ -4,6 +4,7 @@ import {
   isEan13Isbn, cleanIsbn, isValidIsbnFormat, seed, loadState, saveState, STORAGE_KEY, nextId, uniqueValues, countBy,
   validateBook, toCsv, parseCsv, importCsv, buildBackup, parseBackup, lookupIsbn,
   DASH_WIDGETS, normalizeLayout, isDefaultLayout,
+  normalizeState, ensureCategory, categoryNameError, deleteCategoryError,
 } from '../src/index.js';
 
 const fakeStorage = (init = {}) => {
@@ -223,4 +224,38 @@ test('comptes : validation, création, dernier administrateur', async () => {
   assert.match(deleteUserError(users, 2, 2), /propre compte/);
   assert.equal(deleteUserError(users, 2, 1), '');
   assert.equal(loadState(null).users.length, 0);
+});
+
+test('catégories : au moins une, noms uniques, suppression encadrée', () => {
+  const s = normalizeState({ books: [], cats: [] });
+  assert.deepEqual(s.cats, [{ id: 1, name: 'Divers', parent: 0 }]);
+  assert.equal(ensureCategory(s), 1);
+  assert.match(deleteCategoryError(s, 1), /au moins une/);
+
+  const d = loadState(fakeStorage());
+  const romans = d.cats.find((c) => c.name === 'Romans');
+  assert.match(categoryNameError(d, ' romans '), /déjà utilisé/);
+  assert.match(categoryNameError(d, '  '), /vide/);
+  assert.equal(categoryNameError(d, 'Romans', romans.id), '');
+  assert.equal(categoryNameError(d, 'Poésie'), '');
+  const used = d.books[0].catId;
+  assert.match(deleteCategoryError(d, used), /utilisée/);
+  assert.match(deleteCategoryError(d, 3), /utilisée/); // parent de « Space opera »
+  const free = d.cats.find((c) => !d.books.some((b) => b.catId == c.id) && !d.cats.some((x) => x.parent == c.id));
+  assert.equal(deleteCategoryError(d, free.id), '');
+});
+
+test('normalizeState : un état réinitialisé ou importé est complet', () => {
+  const s = normalizeState({ ...seed(), users: [{ id: 1 }] });
+  assert.deepEqual(s.extra, { auteur: [], editeur: [] });
+  assert.deepEqual(s.layout, normalizeLayout());
+  assert.equal(s.users.length, 1);
+});
+
+test('CSV : les ISBN mal formés sont ignorés', () => {
+  const s = loadState(fakeStorage());
+  const n = s.books.length;
+  const r = importCsv(s, 'titre;auteur;isbn\nA;B;12345\nC;D;abc\nE;F;978-2-07-036822-8\n');
+  assert.deepEqual(r, { added: 1, skipped: 2 });
+  assert.equal(s.books.length, n + 1);
 });

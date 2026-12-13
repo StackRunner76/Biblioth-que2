@@ -8,7 +8,7 @@ import/export CSV et JSON.
 - **Comptes et rôles** : connexion par nom d’utilisateur et mot de passe, avec trois rôles (Administrateur, Gestionnaire, Lecteur) — voir « Accès et rôles » plus bas.
 - **Hors ligne** : installable (ordinateur, Android, iPhone/iPad) et utilisable sans connexion.
 - **Données locales** : tout est enregistré dans le navigateur de l’appareil (`localStorage`). Aucun serveur, aucune base de données.
-- **Aucune dépendance** : seulement Node.js ≥ 20 pour construire le site.
+- **Aucune dépendance** : seulement Node.js ≥ 22 pour construire le site.
 
 ## Structure du monorepo
 
@@ -51,11 +51,22 @@ Chacun peut changer son mot de passe (Paramètres → Mon compte). Un administra
 ## Commandes
 
 ```bash
-npm test          # tests du package core (node:test)
+npm test          # tests du package core + garde-fous de configuration (node:test)
+npm run test:e2e  # parcours de l’interface dans Chromium (voir ci-dessous)
 npm run build     # construit dist/
 npm run dev       # construit puis sert http://127.0.0.1:8080
 npm run check     # tests + build
 ```
+
+Le test d’interface (`tests/e2e/`) rejoue les parcours principaux : premier compte, ajout / modification / suppression d’un livre,
+catégories, import/export JSON et CSV, rôles, connexion. Il a besoin de Playwright, volontairement absent des dépendances :
+
+```bash
+npm install --no-save playwright && npx playwright install chromium
+npm run test:e2e
+```
+
+La CI GitHub le lance à chaque push et à chaque pull request ; le déploiement n’a lieu que si tous les tests passent.
 
 `localhost` est un contexte sécurisé : service worker, installation et caméra fonctionnent sans HTTPS sur votre machine.
 Pour tester sur un téléphone, déployez sur GitHub Pages (HTTPS) : la caméra et l’installation l’exigent.
@@ -102,6 +113,17 @@ Tous les chemins sont relatifs : l’application fonctionne aussi bien à la rac
 - **Clé API Google Books** (facultative, gratuite) : à saisir dans Paramètres si le quota anonyme est atteint. Elle est enregistrée
   localement et incluse dans l’export JSON : ne partagez pas ce fichier.
 - Raccourci d’icône « Scanner un livre » (appui long sur l’icône sur Android) : ouvre directement le formulaire d’ajout avec la caméra.
+
+## En cas de problème
+
+- **Le déploiement GitHub Pages ne se fait plus** : ouvrez l’onglet *Actions* du dépôt et cliquez sur le dernier passage en rouge
+  pour voir l’étape qui échoue. Lancez `npm run check` en local : il reproduit les mêmes tests.
+- **`npm error Missing script: "test"`** : le `package.json` à la racine a été remplacé par un autre (celui de `apps/web`,
+  par exemple). Chaque dossier a le sien : racine = `biblio-monorepo`, `apps/web` = `@biblio/web`, `packages/core` = `@biblio/core`.
+  Récupérez la bonne version avec `git checkout origin/main -- package.json`.
+- **Version de Node** : la même partout (22) : `package.json` (*engines*), `netlify.toml`, `Dockerfile` et le workflow GitHub.
+  `npm test` vérifie qu’elles restent alignées.
+- **L’application affiche une ancienne version** : Paramètres → « Rechercher une mise à jour », puis « Actualiser ».
 
 ## Notes techniques
 
