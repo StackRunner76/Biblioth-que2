@@ -8,7 +8,7 @@ import/export CSV et JSON.
 - **Comptes et rôles** : connexion par nom d’utilisateur et mot de passe, avec trois rôles (Administrateur, Gestionnaire, Lecteur) — voir « Accès et rôles » plus bas.
 - **Hors ligne** : installable (ordinateur, Android, iPhone/iPad) et utilisable sans connexion.
 - **Données locales** : tout est enregistré dans le navigateur de l’appareil (`localStorage`). Aucun serveur, aucune base de données.
-- **Aucune dépendance** : seulement Node.js ≥ 20 pour construire le site.
+- **Aucune dépendance** : seulement Node.js ≥ 22 pour construire le site.
 
 ## Structure du monorepo
 
