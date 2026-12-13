@@ -15,7 +15,8 @@
     "build": "node scripts/build.mjs",
     "start": "node scripts/serve.mjs",
     "dev": "node scripts/build.mjs && node scripts/serve.mjs",
-    "test": "node --test \"packages/core/test/**/*.test.js\"",
+    "test": "node --test \"packages/core/test/**/*.test.js\" \"tests/repo/*.test.mjs\"",
+    "test:e2e": "node --test \"tests/e2e/*.test.mjs\"",
     "check": "npm test && npm run build"
   }
 }

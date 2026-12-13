@@ -1,4 +1,4 @@
-import { cleanIsbn } from './isbn.js';
+import { cleanIsbn, isValidIsbnFormat } from './isbn.js';
 import { catName, nextId, today } from './state.js';
 
 export const CSV_HEADERS = ['titre', 'auteur', 'isbn', 'editeur', 'date', 'categorie', 'genre', 'langue', 'pages', 'lieu', 'desc', 'quatrieme'];
@@ -45,7 +45,7 @@ export function parseCsv(text) {
   return rows.filter((r) => r.some((x) => x !== ''));
 }
 
-/** Importe un CSV dans l’état (modifié sur place). Les doublons d’ISBN sont ignorés. */
+/** Importe un CSV dans l’état (modifié sur place). Les doublons et les ISBN mal formés sont ignorés. */
 export function importCsv(s, text) {
   const rows = parseCsv(text);
   let added = 0;
@@ -57,7 +57,7 @@ export function importCsv(s, text) {
     const o = {};
     cols.forEach((h, j) => (o[h] = r[j] || ''));
     const n = cleanIsbn(o.isbn);
-    if (!o.titre || !n || s.books.some((b) => cleanIsbn(b.isbn) === n)) {
+    if (!o.titre || !isValidIsbnFormat(n) || s.books.some((b) => cleanIsbn(b.isbn) === n)) {
       skipped++;
       return;
     }
